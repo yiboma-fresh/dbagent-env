@@ -1,22 +1,5 @@
-'''
 import sqlite3
-from pathlib import Path
-
-
-def run_sql(db_path: str | Path, sql: str) -> list[tuple]:
-    """Run one SQL statement on a SQLite file and return all rows."""
-    # 文件不存在就报错。否则 sqlite3.connect 会悄悄新建一个空库
-    if not Path(db_path).exists():
-        raise FileNotFoundError(db_path)                          # 填空 1
-    conn = sqlite3.connect(db_path)
-    try:
-        rows = conn.execute(sql).fetchall()                         # 填空 2
-    finally:
-        conn.close()                        # 不管是否出错，都关闭连接
-    return rows
-'''
-
-import sqlite3
+import time
 from pathlib import Path
 
 
@@ -45,12 +28,26 @@ def connect_readonly(db_path: str | Path) -> sqlite3.Connection:
     return sqlite3.connect(uri, uri=True)
 
 
-def run_sql(db_path: str | Path, sql: str) -> list[tuple]:
+def run_sql(db_path: str | Path, sql: str, timeout_s: float = 5.0) -> list[tuple]:
     """Run one SELECT statement on a SQLite file and return all rows."""
-    cleaned = check_select(sql)                            # 填空 3：先检查语句
-    conn = connect_readonly(db_path)                                # 填空 4：再用只读方式连接
+    cleaned = check_select(sql)
+    conn = connect_readonly(db_path)
+    # 截止时间 = 现在的时间 + 允许的秒数
+    deadline = time.monotonic() + timeout_s                         # 填空 1
+
+    def too_slow() -> bool:
+        # 现在的时间已经超过截止时间了吗？
+        return time.monotonic() > deadline                            # 填空 2
+
+    # 让 SQLite 每执行 1000 步就调用一次 too_slow。它返回 True，查询就被打断
+    conn.set_progress_handler(too_slow, 1000)
     try:
         rows = conn.execute(cleaned).fetchall()
+    except sqlite3.OperationalError:
+        # 被打断和 SQL 本身有错，SQLite 抛的都是 OperationalError，这里把两者分开
+        if too_slow():
+            raise TimeoutError(f"SQL query timed out after {timeout_s}s")                     # 填空 3
+        raise                                  # 不是超时，原样抛出
     finally:
         conn.close()
     return rows
