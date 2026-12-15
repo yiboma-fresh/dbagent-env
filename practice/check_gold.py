@@ -1,0 +1,47 @@
+import time
+from dbenv.tasks import load_tasks
+from dbenv.db import run_sql
+
+tasks = load_tasks("data/spider/dev.json", "data/spider/database", prefix="dev")
+
+ok = 0
+rejected = []
+errors = []
+slowest_seconds = -1.0
+slowest_task = None
+for task in tasks:
+    start = time.monotonic()
+    try:
+        run_sql(task.db_path, task.gold_sql)
+    except ValueError as e:
+        rejected.append((task,e))
+        continue      
+    except Exception as e:
+        errors.append((task,e))
+        continue       
+    seconds = time.monotonic() - start
+    ok += 1
+    if seconds > slowest_seconds:
+        slowest_seconds = seconds
+        slowest_task = task          
+
+print(f"Total: {len(tasks)}, OK: {ok}, Rejected: {len(rejected)}, Errors: {len(errors)}")
+
+if slowest_task is not None:
+    print(
+        f"Slowest: {slowest_task.task_id} ({slowest_task.db_id}) "
+        f"took {slowest_seconds:.4f}s"
+    )
+    print(f"  SQL: {slowest_task.gold_sql}")
+
+if rejected:
+    print("\n--- Rejected by check_select ---")
+    for task, e in rejected:
+        print(f"[{task.task_id}] ({task.db_id}) {e}")
+        print(f"  SQL: {task.gold_sql}")
+
+if errors:
+    print("\n--- Other errors ---")
+    for task, e in errors:
+        print(f"[{task.task_id}] ({task.db_id}) {type(e).__name__}: {e}")
+        print(f"  SQL: {task.gold_sql}")
