@@ -1,12 +1,14 @@
 import time
 from dbenv.tasks import load_tasks
 from dbenv.db import run_sql
+from dbenv.scoring import score
 
 tasks = load_tasks("data/spider/dev.json", "data/spider/database", prefix="dev")
 
 ok = 0
 rejected = []
 errors = []
+not_true = []
 slowest_seconds = -1.0
 slowest_task = None
 for task in tasks:
@@ -23,9 +25,12 @@ for task in tasks:
     ok += 1
     if seconds > slowest_seconds:
         slowest_seconds = seconds
-        slowest_task = task          
+        slowest_task = task    
 
-print(f"Total: {len(tasks)}, OK: {ok}, Rejected: {len(rejected)}, Errors: {len(errors)}")
+    if score(task.db_path, task.gold_sql, task.gold_sql) is not True:
+        not_true.append(task)      
+
+print(f"Total: {len(tasks)}, OK: {ok}, Rejected: {len(rejected)}, Errors: {len(errors)}, self-score not True: {len(not_true)}")
 
 if slowest_task is not None:
     print(
@@ -44,4 +49,10 @@ if errors:
     print("\n--- Other errors ---")
     for task, e in errors:
         print(f"[{task.task_id}] ({task.db_id}) {type(e).__name__}: {e}")
+        print(f"  SQL: {task.gold_sql}")
+
+if not_true:
+    print("\n--- Self-score not True ---")
+    for task in not_true:
+        print(f"[{task.task_id}] ({task.db_id})")
         print(f"  SQL: {task.gold_sql}")

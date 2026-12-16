@@ -20,7 +20,7 @@ def check_select(sql: str) -> str:
 
 def decode_text(data: bytes) -> str:
     """Turn the bytes SQLite stored into text."""
-    return data.decode("utf-8", errors="ignore")        
+    return data.decode("utf-8", errors="replace")        
 
 
 def connect_readonly(db_path: str | Path) -> sqlite3.Connection:
@@ -33,6 +33,20 @@ def connect_readonly(db_path: str | Path) -> sqlite3.Connection:
     # SQLite 每读到一段文本，就交给 decode_text 转成 str
     conn.text_factory = decode_text
     return conn
+
+
+def list_tables(db_path: str | Path) -> list[str]:
+    """Return the names of all tables in the database, sorted by name."""
+    conn = connect_readonly(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master "
+            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).fetchall()
+    finally:
+        conn.close()
+    return [row[0] for row in rows]                                          
+
 
 def run_sql(db_path: str | Path, sql: str, timeout_s: float = 5.0) -> list[tuple]:
     """Run one SELECT statement on a SQLite file and return all rows."""
