@@ -1,6 +1,6 @@
 import sqlite3
 
-from dbenv.db import list_tables, run_sql
+from dbenv.db import list_tables, run_sql, table_columns, table_foreign_keys
 from dbenv.scoring import score
 from dbenv.tasks import Task
 
@@ -16,11 +16,19 @@ def format_rows(rows: list[tuple], max_rows: int = 20) -> str:
         lines.append(f"({len(rows)} rows)")
     return "\n".join(lines)
 
+TRUNCATED = "\n... (truncated)"
+
+
+def truncate(text: str, max_chars: int = 1500) -> str:
+    """Cut text that is too long and say so at the end. The result is never longer than max_chars."""
+    if len(text) <= max_chars:                                               
+        return text
+    return text[:max_chars - len(TRUNCATED)] + TRUNCATED                          
 
 class DBEnv:
     """One episode is one question: explore the database with query, then submit with answer."""
 
-    def __init__(self, max_steps: int = 10, timeout_s: float = 5.0):
+    def __init__(self, max_steps: int = 10, timeout_s: float = 5.0, max_chars: int = 1500):
         self.max_steps = max_steps
         self.timeout_s = timeout_s
         self.task = None
@@ -29,6 +37,7 @@ class DBEnv:
         self.done = False
         self.reward = 0.0
         self.history = []
+        self.max_chars = max_chars
 
     def reset(self, task: Task) -> str:
         """Start a new episode on this task and return the first observation."""
@@ -39,6 +48,59 @@ class DBEnv:
         self.reward = 0.0
         self.history = []
         return f"Question: {task.question}\nTables: {', '.join(self.tables)}"
+
+
+    def _find_table(self, table: str) -> str | None:
+        """Return the real name of the table (upper/lower case is ignored), or None."""
+        for name in self.tables:
+            if name.lower() == table.lower():                                       
+                return name
+        return None
+
+
+    def _no_such_table(self, table: str) -> str:
+        return f"Error: no such table: {table}. Tables: {', '.join(self.tables)}"
+
+
+    def describe(self, table: str) -> str:
+        """Show the columns, types, primary key and foreign keys of one table."""
+        if self.task is None:
+            raise RuntimeError("call reset() before describe()")
+        if self.done:
+            return EPISODE_OVER
+        name = self._find_table(table)                                     
+        if name is None:
+            observation = self._no_such_table(table)
+        else:
+            lines = [f"Table: {name}", "Columns:"]
+            for column, column_type, pk in table_columns(self.task.db_path, name):
+                extra = ", primary key" if pk != 0 else ""                             
+                lines.append(f"  {column} ({column_type}{extra})")
+            foreign_keys = table_foreign_keys(self.task.db_path, name)
+            if foreign_keys:
+                lines.append("Foreign keys:")
+                for column, other_table, other_column in foreign_keys:
+                    lines.append(f"  {column} -> {other_table}.{other_column}")
+            observation = "\n".join(lines)
+        return self._finish_step("describe", {"table": table}, observation)
+
+
+    def sample(self, table: str, n: int = 3) -> str:
+        """Show the first n rows of one table. n is kept between 1 and 5."""
+        if self.task is None:
+            raise RuntimeError("call reset() before sample()")
+        if self.done:
+            return EPISODE_OVER
+        name = self._find_table(table)
+        if name is None:
+            observation = self._no_such_table(table)
+        else:
+            limit = max(1, min(n, 5))                               
+            rows = run_sql(self.task.db_path, f'SELECT * FROM "{name}" LIMIT {limit}', timeout_s=self.timeout_s)    
+            columns = [column for column, column_type, pk in table_columns(self.task.db_path, name)]
+            observation = "Columns: " + ", ".join(columns) + "\n" + format_rows(rows)
+        return self._finish_step("sample", {"table": table, "n": n}, observation)
+
 
     def query(self, sql: str) -> str:
         """Run a read-only query and return the first rows, or the error message."""
@@ -51,7 +113,8 @@ class DBEnv:
             observation = format_rows(rows)
         except (ValueError, sqlite3.Error, TimeoutError) as e:
             observation = f"Error: {e}"
-        return self._finish_step("query", sql, observation)
+        return self._finish_step("query", {"sql":sql}, observation)
+
 
     def answer(self, sql: str) -> str:
         """Submit the final SQL. This always ends the episode."""
@@ -62,13 +125,15 @@ class DBEnv:
         correct = score(self.task.db_path,sql,self.task.gold_sql,timeout_s = self.timeout_s)
         self.reward = 1.0 if correct else 0.0
         self.done = True                                   
-        return self._finish_step("answer", sql, "Answer submitted. " + EPISODE_OVER)
+        return self._finish_step("answer", {"sql":sql}, "Answer submitted. " + EPISODE_OVER)
 
-    def _finish_step(self, action: str, argument: str, observation: str) -> str:
+
+    def _finish_step(self, action: str, arguments: dict, observation: str) -> str:
         """Count the step, end the episode if the step limit is reached, and record the step."""
         self.step_count += 1
+        observation = truncate(observation, self.max_chars)
         if not self.done and self.step_count >= self.max_steps:                                           
             self.done = True
             observation = observation + "\nStep limit reached. " + EPISODE_OVER
-        self.history.append({"action": action, "argument": argument, "observation": observation})
+        self.history.append({"action": action, "arguments": arguments, "observation": observation})
         return observation

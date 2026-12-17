@@ -208,8 +208,8 @@ def test_history_records_every_step_in_order(env):
     first = env.query("SELECT name FROM singer WHERE age > 40")
     second = env.answer(GOLD_SQL)
     assert env.history == [
-        {"action": "query", "argument": "SELECT name FROM singer WHERE age > 40", "observation": first},
-        {"action": "answer", "argument": GOLD_SQL, "observation": second},
+        {"action": "query", "arguments": {"sql": "SELECT name FROM singer WHERE age > 40"}, "observation": first},
+        {"action": "answer", "arguments": {"sql": GOLD_SQL}, "observation": second},
     ]
 
 

@@ -48,6 +48,27 @@ def list_tables(db_path: str | Path) -> list[str]:
     return [row[0] for row in rows]                                          
 
 
+def table_columns(db_path: str | Path, table: str) -> list[tuple[str, str, int]]:
+    """Return (name, type, pk) for every column. `table` must be a real table name."""
+    conn = connect_readonly(db_path)
+    try:
+        rows = conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+    finally:
+        conn.close()
+    # 每一行是 (cid, name, type, notnull, dflt_value, pk)
+    return [(row[1], row[2], row[5]) for row in rows]
+
+
+def table_foreign_keys(db_path: str | Path, table: str) -> list[tuple[str, str, str]]:
+    """Return (column, other_table, other_column) for every foreign key. `table` must be a real table name."""
+    conn = connect_readonly(db_path)
+    try:
+        rows = conn.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+    finally:
+        conn.close()
+    # 每一行是 (id, seq, table, from, to, on_update, on_delete, match)
+    return [(row[3], row[2], row[4]) for row in rows]
+
 def run_sql(db_path: str | Path, sql: str, timeout_s: float = 5.0) -> list[tuple]:
     """Run one SELECT statement on a SQLite file and return all rows."""
     cleaned = check_select(sql)
