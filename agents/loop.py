@@ -72,10 +72,41 @@ TOOLS = [
 ]
 
 
+JSON_TYPES = {"string": str, "integer": int}
+
+
+def parse_tool_call(tool_call: dict) -> tuple[str, dict]:
+    """Return (name, arguments) if the call fits one of TOOLS. Raise ValueError that says what is wrong."""
+    # 工具名 -> 它的参数说明。例如 schemas["describe"]["required"] 是 ["table"]
+    schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in TOOLS}
+    name = tool_call["function"]["name"]
+    if name not in schemas:                                                
+        raise ValueError(f"unknown tool {name!r}. Tools: {', '.join(schemas)}")
+    try:
+        arguments = json.loads(tool_call["function"]["arguments"])
+    except (json.JSONDecodeError, TypeError):
+        raise ValueError("arguments are not valid JSON")
+    if not isinstance(arguments, dict):                                                 
+        raise ValueError("arguments must be a JSON object")
+    schema = schemas[name]
+    for key in schema["required"]:
+        if key not in arguments:                                             
+            raise ValueError(f"missing argument {key!r} for {name}")
+    for key, value in arguments.items():
+        if key not in schema["properties"]:                                             
+            raise ValueError(f"unknown argument {key!r} for {name}")
+        type_name = schema["properties"][key]["type"]
+        if isinstance(value, bool) or not isinstance(value, JSON_TYPES[type_name]):                                           
+            raise ValueError(f"argument {key!r} of {name} must be of type {type_name}")
+    return name, arguments
+
+
 def execute_tool_call(env: DBEnv, tool_call: dict) -> str:
     """Run one tool call from the model on the environment and return the observation."""
-    name = tool_call["function"]["name"]                                          
-    arguments = json.loads(tool_call["function"]["arguments"])
+    try:
+        name, arguments = parse_tool_call(tool_call)                              
+    except ValueError as e:
+        return f"Format error: {e}"                                        
     return getattr(env, name)(**arguments)
 
 
@@ -86,8 +117,10 @@ def run_llm_episode(env: DBEnv, task: Task, chat) -> dict:
         {"role": "system", "content": SYSTEM_PROMPT.format(max_steps=env.max_steps)},
         {"role": "user", "content": observation},                   
     ]
-    while not env.done:
+    turns = 0
+    while not env.done and turns < env.max_steps:
         message = chat(messages, TOOLS)
+        turns += 1
         messages.append(message)
         tool_calls = message.get("tool_calls") or []
         if not tool_calls:
@@ -97,12 +130,17 @@ def run_llm_episode(env: DBEnv, task: Task, chat) -> dict:
             messages.append({"role": "tool", "tool_call_id": tool_call["id"], "content": observation})                            
             if env.done:                                         
                 break
-    if not env.done:
-        stop_reason = "no_tool_call"
-    elif env.history[-1]["action"] == "answer":
+
+    if env.done and env.history[-1]["action"] == "answer":
         stop_reason = "answered"
-    else:
+    elif env.done:
         stop_reason = "step_limit"
+    elif not tool_calls:                                              
+        stop_reason = "no_tool_call"
+    else:
+        stop_reason = "turn_limit"
+    tool_messages = [message for message in messages if message["role"] == "tool"]
+
     return {
         "task_id": task.task_id,
         "reward": env.reward,
@@ -110,4 +148,6 @@ def run_llm_episode(env: DBEnv, task: Task, chat) -> dict:
         "stop_reason": stop_reason,
         "history": env.history,
         "messages": messages,
+        "turns": turns,
+        "format_errors": len(tool_messages) - env.step_count,
     }
