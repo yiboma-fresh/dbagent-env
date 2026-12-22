@@ -135,7 +135,7 @@ def run_llm_episode(env: DBEnv, task: Task, chat) -> dict:
         stop_reason = "answered"
     elif env.done:
         stop_reason = "step_limit"
-    elif not tool_calls:                                              
+    elif messages[-1]["role"] == "assistant":                                              
         stop_reason = "no_tool_call"
     else:
         stop_reason = "turn_limit"
