@@ -9,7 +9,10 @@ How to work:
 - Call describe or sample to look at tables, and query to try out SQL.
 - When you are confident, call answer with one final SELECT statement. That ends the task.
 - You can make at most {max_steps} tool calls in total, so do not waste them.
-- The database is read-only. Only single SELECT statements are allowed."""
+- The database is read-only. Only single SELECT statements are allowed.
+- The final answer must return exactly the columns the question asks for, in that order. Do not add extra columns such as a count you only used for sorting.
+- Do not add a LIMIT or a filter that the question does not ask for.
+- Every tool result ends with the number of steps left. Leave the last step for answer."""
 
 TOOLS = [
     {

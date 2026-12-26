@@ -203,8 +203,9 @@ def test_long_output_is_truncated(task):
     env = DBEnv(max_chars=200)
     env.reset(task)
     observation = env.query("SELECT name || name || name || name || name || name FROM singer, concert")
-    assert len(observation) <= 200
-    assert "truncated" in observation
+    content = observation.rsplit("\n[steps left", 1)[0]
+    assert len(content) <= 200
+    assert "truncated" in content
 
 
 def test_default_limit_is_1500_characters(env):
@@ -212,8 +213,9 @@ def test_default_limit_is_1500_characters(env):
         "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 20) "
         "SELECT printf('%0200d', x) FROM n"
     )
-    assert len(observation) <= 1500
-    assert "truncated" in observation
+    content = observation.rsplit("\n[steps left", 1)[0]
+    assert len(content) <= 1500
+    assert "truncated" in content
 
 
 def test_step_limit_message_survives_truncation(task):

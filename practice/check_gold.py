@@ -1,4 +1,5 @@
 import time
+from collections import Counter
 from dbenv.tasks import load_tasks
 from dbenv.db import run_sql
 from dbenv.scoring import score
@@ -9,12 +10,13 @@ ok = 0
 rejected = []
 errors = []
 not_true = []
+empty_by_db = Counter()
 slowest_seconds = -1.0
 slowest_task = None
 for task in tasks:
     start = time.monotonic()
     try:
-        run_sql(task.db_path, task.gold_sql)
+        rows = run_sql(task.db_path, task.gold_sql)
     except ValueError as e:
         rejected.append((task,e))
         continue      
@@ -23,6 +25,8 @@ for task in tasks:
         continue       
     seconds = time.monotonic() - start
     ok += 1
+    if not rows:
+        empty_by_db[task.db_id] += 1
     if seconds > slowest_seconds:
         slowest_seconds = seconds
         slowest_task = task    
@@ -31,6 +35,9 @@ for task in tasks:
         not_true.append(task)      
 
 print(f"Total: {len(tasks)}, OK: {ok}, Rejected: {len(rejected)}, Errors: {len(errors)}, self-score not True: {len(not_true)}")
+print(f"Empty results: {sum(empty_by_db.values())}/{len(tasks)}")
+for db_id, count in empty_by_db.most_common():
+    print(f"  {db_id}: {count}")
 
 if slowest_task is not None:
     print(

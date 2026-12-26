@@ -132,8 +132,13 @@ class DBEnv:
         """Count the step, end the episode if the step limit is reached, and record the step."""
         self.step_count += 1
         observation = truncate(observation, self.max_chars)
-        if not self.done and self.step_count >= self.max_steps:                                           
+        steps_left = self.max_steps - self.step_count
+        if not self.done and steps_left <= 0:
             self.done = True
             observation = observation + "\nStep limit reached. " + EPISODE_OVER
+        elif not self.done and steps_left == 1:                                           
+            observation = observation + "\n[steps left: 1 - call answer now]"
+        elif not self.done:                                           
+            observation = observation + f"\n[steps left: {steps_left}]"               
         self.history.append({"action": action, "arguments": arguments, "observation": observation})
         return observation
