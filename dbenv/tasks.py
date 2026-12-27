@@ -39,3 +39,31 @@ def shuffled(tasks: list[Task], seed: int) -> list[Task]:
     result = list(tasks)                     
     rng.shuffle(result)
     return result
+
+def normalize_sql(sql: str) -> str:
+    """Lowercase, squeeze spaces, drop a final semicolon."""
+    return " ".join(sql.lower().split()).rstrip("; ")   
+
+
+def pick_eval(ordered: list[Task], skip: int, count: int, is_usable) -> list[Task]:
+    """Skip the first tasks, then keep count usable tasks, one per gold SQL."""
+    seen = {(task.db_id, normalize_sql(task.gold_sql)) for task in ordered[:skip]}
+    picked = []
+    for task in ordered[skip:]:
+        key = (task.db_id, normalize_sql(task.gold_sql))
+        if key in seen or not is_usable(task):         
+            continue
+        seen.add(key)             
+        picked.append(task)
+        if len(picked) == count:
+            return picked
+    raise ValueError(f"needed {count} usable tasks, only found {len(picked)} (short by {count - len(picked)})")               
+
+
+def select_by_ids(tasks: list[Task], ids: list[str]) -> list[Task]:
+    """Return the tasks with these ids, in the order of ids."""
+    by_id = {task.task_id: task for task in tasks}         
+    missing = [id for id in ids if id not in by_id]       
+    if missing:
+        raise ValueError(f"unknown task ids: {missing}")
+    return [by_id[id] for id in ids]
