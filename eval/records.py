@@ -1,4 +1,5 @@
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -52,3 +53,11 @@ def format_episode(record: dict) -> str:
         f"[result] reward {record['reward']} | steps {record['steps']} | turns {record['turns']} | {record['stop_reason']}"
     )
     return "\n".join(lines)
+
+def success_interval(successes: int, count: int, z: float = 1.96) -> tuple[float, float]:
+    """Return the 95% Wilson interval for a success rate."""
+    p = successes / count
+    scale = 1 + z**2 / count
+    center = (p + z**2 / (2*count)) / scale   
+    half = z / scale * math.sqrt(p * (1-p) / count + z**2/(4*(count**2)))    
+    return center - half, center + half

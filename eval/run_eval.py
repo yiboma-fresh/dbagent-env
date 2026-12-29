@@ -1,43 +1,85 @@
+import argparse
+import json
 import os
-import sys
+from datetime import date
+from pathlib import Path
 
 from openai import OpenAI
 
 from agents.client import ApiChat
-from agents.loop import run_llm_episode
+from agents.loop import SYSTEM_PROMPT, run_llm_episode
 from dbenv.core import DBEnv
-from dbenv.tasks import load_tasks, shuffled
-from eval.records import save_records, summarize
+from dbenv.tasks import load_tasks, select_by_ids
+from eval.records import success_interval, summarize
+from eval.runner import check_config, run_all
 
-MODEL = "deepseek-flash"
-OUT_PATH = f"runs/smoke-{MODEL}.jsonl"
+MODELS = {
+    "deepseek-flash": {
+        "base_url": "https://api.deepseek.com",
+        "key_env": "DEEPSEEK_API_KEY",
+        "extra_body": {"thinking": {"type": "disabled"}},
+    },
+}
 
-# 命令行上跟的数字是要跑几题，不写就跑 3 题
-count = int(sys.argv[1]) if len(sys.argv) > 1 else 3
-tasks = load_tasks("data/spider/dev.json", "data/spider/database", prefix="dev")
-smoke = shuffled(tasks, seed=0)[:50][:count]
 
-client = OpenAI(base_url="https://api.deepseek.com", api_key=os.environ["DEEPSEEK_API_KEY"])
-chat = ApiChat(client, model=MODEL, extra_body={"thinking": {"type": "disabled"}})
-env = DBEnv()
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--set", choices=["smoke", "eval"], default="smoke")
+    parser.add_argument("--model", choices=list(MODELS), default="deepseek-flash")
+    parser.add_argument("--limit", type=int, default=None, help="only the first N tasks")
+    parser.add_argument("--out", default=None, help="where to write the records")
+    args = parser.parse_args()
+    out = Path(args.out or f"runs/{args.set}-{args.model}.jsonl")
 
-records = []
-for task in smoke:
-    first_call = len(chat.calls)            # 这一局开始前，chat 已经被调用过几次
-    record = run_llm_episode(env, task, chat)
-    calls = chat.calls[first_call:]         # 属于这一局的那几次调用
-    record.update(
-        {
-            "model": MODEL,
-            "question": task.question,
-            "gold_sql": task.gold_sql,
-            "prompt_tokens": sum(c["prompt_tokens"] for c in calls),
-            "completion_tokens": sum(c["completion_tokens"] for c in calls),
-            "seconds": sum(c["seconds"] for c in calls),
-        }
-    )
-    records.append(record)
-    save_records(records, OUT_PATH)         # 每局都存一次，中途断了也不丢
-    print(task.task_id, record["reward"], record["steps"], record["stop_reason"], record["prompt_tokens"])
+    ids = json.loads(Path(f"data/{args.set}_ids.json").read_text(encoding="utf-8"))
+    all_tasks = load_tasks("data/spider/dev.json", "data/spider/database", prefix="dev")
+    tasks = select_by_ids(all_tasks, ids)[: args.limit]
 
-print(summarize(records))
+    settings = MODELS[args.model]
+    env = DBEnv()
+    config = {
+        "set": args.set,
+        "model": args.model,
+        "extra_body": settings["extra_body"],
+        "max_steps": env.max_steps,
+        "timeout_s": env.timeout_s,
+        "max_chars": env.max_chars,
+        "system_prompt": SYSTEM_PROMPT,
+    }
+    check_config(config, out)
+
+    client = OpenAI(base_url=settings["base_url"], api_key=os.environ[settings["key_env"]])
+    chat = ApiChat(client, model=args.model, extra_body=settings["extra_body"])
+
+    def run_one(task):
+        first_call = len(chat.calls)
+        record = run_llm_episode(env, task, chat)
+        calls = chat.calls[first_call:]
+        record.update(
+            {
+                "model": args.model,
+                "question": task.question,
+                "gold_sql": task.gold_sql,
+                "prompt_tokens": sum(c["prompt_tokens"] for c in calls),
+                "completion_tokens": sum(c["completion_tokens"] for c in calls),
+                "seconds": sum(c["seconds"] for c in calls),
+            }
+        )
+        print(task.task_id, record["reward"], record["steps"], record["stop_reason"], flush=True)
+        return record
+
+    records = run_all(tasks, run_one, out)
+    successes = sum(record["reward"] == 1 for record in records)
+    metrics = {
+        "date": date.today().isoformat(),
+        "set": args.set,
+        "model": args.model,
+        **summarize(records),
+        "success_ci95": success_interval(successes, len(records)),
+    }
+    out.with_suffix(".metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    print(json.dumps(metrics, indent=2))
+
+
+if __name__ == "__main__":
+    main()

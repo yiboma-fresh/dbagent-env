@@ -10,4 +10,4 @@ still_wrong = [task_id for task_id in old if old[task_id] == 0 and new[task_id] 
 print("old:", sum(old.values()), "new:", sum(new.values()), "of", len(old))
 print("fixed:", fixed)
 print("broken:", broken)
-print("still wrong:" still_wrong)
+print("still wrong:", still_wrong)

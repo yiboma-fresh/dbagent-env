@@ -1,6 +1,6 @@
 import json
 
-from dbenv.core import DBEnv
+from dbenv.core import DBEnv, steps_left_line
 from dbenv.tasks import Task
 
 SYSTEM_PROMPT = """You answer questions about a SQLite database by calling tools.
@@ -109,7 +109,7 @@ def execute_tool_call(env: DBEnv, tool_call: dict) -> str:
     try:
         name, arguments = parse_tool_call(tool_call)                              
     except ValueError as e:
-        return f"Format error: {e}"                                        
+        return f"Format error: {e}" + "\n" + steps_left_line(env.max_steps - env.step_count)                                  
     return getattr(env, name)(**arguments)
 
 

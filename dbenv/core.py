@@ -25,6 +25,11 @@ def truncate(text: str, max_chars: int = 1500) -> str:
         return text
     return text[:max_chars - len(TRUNCATED)] + TRUNCATED                          
 
+
+def steps_left_line(steps_left: int) -> str:
+    """The last line of every tool result while the episode goes on."""
+    return "[steps left: 1 - call answer now]" if steps_left == 1 else f"[steps left: {steps_left}]"  
+
 class DBEnv:
     """One episode is one question: explore the database with query, then submit with answer."""
 
@@ -136,9 +141,7 @@ class DBEnv:
         if not self.done and steps_left <= 0:
             self.done = True
             observation = observation + "\nStep limit reached. " + EPISODE_OVER
-        elif not self.done and steps_left == 1:                                           
-            observation = observation + "\n[steps left: 1 - call answer now]"
         elif not self.done:                                           
-            observation = observation + f"\n[steps left: {steps_left}]"               
+            observation = observation + "\n" + steps_left_line(steps_left)          
         self.history.append({"action": action, "arguments": arguments, "observation": observation})
         return observation
