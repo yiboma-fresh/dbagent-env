@@ -19,6 +19,11 @@ MODELS = {
         "key_env": "DEEPSEEK_API_KEY",
         "extra_body": {"thinking": {"type": "disabled"}},
     },
+    "qwen3.8-flash": {
+        "base_url_env": "DASHSCOPE_BASE_URL",
+        "key_env": "DASHSCOPE_API_KEY",
+        "extra_body": {"enable_thinking": False},
+    },
 }
 
 
@@ -48,7 +53,8 @@ def main():
     }
     check_config(config, out)
 
-    client = OpenAI(base_url=settings["base_url"], api_key=os.environ[settings["key_env"]])
+    base_url = settings.get("base_url") or os.environ[settings["base_url_env"]]
+    client = OpenAI(base_url=base_url, api_key=os.environ[settings["key_env"]])
     chat = ApiChat(client, model=args.model, extra_body=settings["extra_body"])
 
     def run_one(task):

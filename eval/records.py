@@ -60,4 +60,11 @@ def success_interval(successes: int, count: int, z: float = 1.96) -> tuple[float
     scale = 1 + z**2 / count
     center = (p + z**2 / (2*count)) / scale   
     half = z / scale * math.sqrt(p * (1-p) / count + z**2/(4*(count**2)))    
-    return center - half, center + half
+    return max(0.0, center - half), min(1.0, center + half)
+
+def paired_p_value(fixed: int, broken: int) -> float:
+    """Exact two-sided McNemar test: could these flips be pure luck?"""
+    flips = fixed + broken
+    smaller = min(fixed, broken)
+    one_side = sum(math.comb(flips, k) for k in range(smaller + 1))/ (2 ** flips)    
+    return min(1.0, 2 * one_side)
